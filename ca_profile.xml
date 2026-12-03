@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<CommunityApplications>
+  <Profile>
+    A self-hosted manga server that downloads too.
+  </Profile>
+
+  <Icon>https://raw.githubusercontent.com/revhuyrr/zantai/main/web/public/icons/icon-512.png</Icon>
+
+  <WebPage>https://github.com/revhuyrr/zantai</WebPage>
+</CommunityApplications>
