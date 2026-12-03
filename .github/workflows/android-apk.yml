@@ -88,7 +88,7 @@ jobs:
           cp web/android/app/build/outputs/apk/debug/app-debug.apk dist-apk/zantai-debug.apk
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: zantai-android-apk
           path: dist-apk/zantai-debug.apk
