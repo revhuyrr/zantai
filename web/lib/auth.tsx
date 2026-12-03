@@ -276,11 +276,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // must not release the old document to discover that owner's session.
     const holdUntilReload=replacingDocument;
     try {
-      await forgetAccountData();
+      await forgetAccountData().catch(() => {});
       if(resetAdult)setAdultShown(false);
       if(replacingDocument){
         // A's document must never acquire B's credential or global identity:
         // even an unreviewed delayed callback remains powerless until reload.
+        setAccessToken(res.accessToken);
         writeOfflineIdentity(res.user,res.refreshExpiresAt);
         channel.current?.postMessage({type:'switched',userId:res.user.id});
         window.location.reload();
@@ -288,6 +289,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       // No await between the token and identity adoption: no retained callback
       // may observe the new credential paired with the previous account.
+      setAccessToken(res.accessToken);
+      adoptAuthed(res.user,res.refreshExpiresAt);
+      return false;
+    } catch {
       setAccessToken(res.accessToken);
       adoptAuthed(res.user,res.refreshExpiresAt);
       return false;
@@ -322,27 +327,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     (async () => {
       const saved = readOfflineIdentity();
-      // Before the first paint, and before any component can read IndexedDB.
-      if (saved) setCurrentUser(saved.id);
+      try {
+        // Before the first paint, and before any component can read IndexedDB.
+        if (saved) setCurrentUser(saved.id);
 
-      // A definitive negative. `navigator.onLine === false` cannot be wrong in this direction, and without
-      // this short-circuit a captive portal or a DNS black hole holds the splash screen -- and therefore the
-      // whole app -- for however long `fetch` takes to give up, which on a plane is most of a minute.
-      // Never taken on desktop, where the server is this computer (serverReachableHint, lib/desktop.ts).
-      if (saved && !serverReachableHint()) {
-        adoptOffline(saved);
-        void revalidate(); // onLine can still lie the other way; harmless when it fails
-        return;
+        // A definitive negative. `navigator.onLine === false` cannot be wrong in this direction, and without
+        // this short-circuit a captive portal or a DNS black hole holds the splash screen -- and therefore the
+        // whole app -- for however long `fetch` takes to give up, which on a plane is most of a minute.
+        // Never taken on desktop, where the server is this computer (serverReachableHint, lib/desktop.ts).
+        if (saved && !serverReachableHint()) {
+          adoptOffline(saved);
+          void revalidate(); // onLine can still lie the other way; harmless when it fails
+          return;
+        }
+
+        // Desktop keeps the splash and asks again while its server starts (lib/desktop.ts); it is never
+        // `offline`. Everywhere else this is one request, exactly as before.
+        const r = await untilReachable(refreshSession, () => alive);
+        if (!alive) return;
+        if (r.kind === 'authed') adoptAuthed(r.user, r.refreshExpiresAt);
+        else if (r.kind === 'rejected') { setSignedOutWhy(r.reason ?? null); await clearLocalSession(); }
+        else if (saved) adoptOffline(saved);
+        else { setCurrentUser(null); setStatus('anon'); }
+      } catch {
+        if (!alive) return;
+        if (saved) adoptOffline(saved);
+        else { setCurrentUser(null); setStatus('anon'); }
       }
-
-      // Desktop keeps the splash and asks again while its server starts (lib/desktop.ts); it is never
-      // `offline`. Everywhere else this is one request, exactly as before.
-      const r = await untilReachable(refreshSession, () => alive);
-      if (!alive) return;
-      if (r.kind === 'authed') adoptAuthed(r.user, r.refreshExpiresAt);
-      else if (r.kind === 'rejected') { setSignedOutWhy(r.reason ?? null); await clearLocalSession(); }
-      else if (saved) adoptOffline(saved);
-      else { setCurrentUser(null); setStatus('anon'); }
     })();
 
     // keep the access token warm

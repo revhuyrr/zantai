@@ -31,11 +31,28 @@ import { acknowledgeNativeAppControls } from '@/lib/native';
 import { useNativeNavigationLayout, usesSideNavigation } from '@/lib/nativeLayout';
 
 function Splash() {
+  const [stalled, setStalled] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setStalled(true), 6000);
+    return () => clearTimeout(t);
+  }, []);
   return (
-    <div className="flex min-h-screen-d items-center justify-center">
+    <div className="flex min-h-screen-d flex-col items-center justify-center gap-5 px-6">
       <div className="animate-pulse-soft">
         <Mark size={56} />
       </div>
+      {stalled && (
+        <div className="glass grad-border flex max-w-xs flex-col items-center gap-2 rounded-2xl p-4 text-center">
+          <p className="text-xs text-fog-300">{tr('Taking longer than expected to reach the server.')}</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="btn-accent px-4 py-1.5 text-xs font-semibold"
+          >
+            {tr('Retry')}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

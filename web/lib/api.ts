@@ -4,7 +4,7 @@
 import { withAdult } from './adult';
 import { readOfflineIdentity, clearOfflineIdentity } from './offlineIdentity';
 import { desktopShell, noteServerDesktop } from './desktop';
-import { resolveApiUrl } from './serverUrl';
+import { resolveApiUrl, getServerUrl } from './serverUrl';
 
 /**
  * What a refresh attempt actually learned.
@@ -55,8 +55,20 @@ export function beginAccountTransition(): () => void {
   return () => { accountTransitions.delete(transition); };
 }
 
+const TOKEN_KEY = 'zantai.accessToken';
+
+function loadStoredToken(): string | null {
+  if (typeof window === 'undefined' || !getServerUrl()) return null;
+  try { return localStorage.getItem(TOKEN_KEY); } catch { return null; }
+}
+
 export function setAccessToken(t: string | null) {
   accessToken = t;
+  if (typeof window === 'undefined' || !getServerUrl()) return;
+  try {
+    if (t) localStorage.setItem(TOKEN_KEY, t);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch { /* ignore */ }
 }
 export function getAccessToken() {
   return identityBlocked || accountTransitions.size ? null : accessToken;
@@ -108,7 +120,13 @@ export async function refreshSession(): Promise<SessionResult> {
   if (!refreshing) {
     const epoch = identityEpoch;
     const current = () => !accountTransitions.size && !identityBlocked && identityEpoch === epoch;
-    refreshing = fetch(resolveApiUrl('/auth/refresh'), { method: 'POST', credentials: 'include' })
+    const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const tid = ac ? setTimeout(() => ac.abort(), 8000) : null;
+    refreshing = fetch(resolveApiUrl('/auth/refresh'), {
+      method: 'POST',
+      credentials: 'include',
+      signal: ac?.signal,
+    })
       .then(async (r): Promise<SessionResult> => {
         if (!current()) return { kind: 'unreachable' };
         // Uchiyomi Desktop: a refresh cookie that is gone or no longer matches (60 days, a cleared cookie
@@ -117,6 +135,21 @@ export async function refreshSession(): Promise<SessionResult> {
         // same port cannot have, and without the shell's header the exchange would only 401 anyway.
         if (r.status === 401 && desktopShell()) return desktopExchange(epoch);
         if (r.status === 401 || r.status === 403) {
+          // Cross-origin APK fallback: if cookies were blocked by WebView, try stored Bearer token on /auth/me.
+          const stored = accessToken || loadStoredToken();
+          if (stored && getServerUrl()) {
+            const me = await fetch(resolveApiUrl('/auth/me'), {
+              headers: { authorization: `Bearer ${stored}` },
+            }).catch(() => null);
+            if (me?.ok) {
+              const user = await me.json().catch(() => null);
+              if (user?.id && current()) {
+                setAccessToken(stored);
+                acceptRefreshedIdentity(user.id);
+                return { kind: 'authed', user };
+              }
+            }
+          }
           // `local_only`: a profile that opens at home, refreshed from outside it -- the sign-in screen says so. Every
           // other refusal is the bare answer it always was.
           const body = (await r.json().catch(() => null)) as { error?: string } | null;
@@ -126,13 +159,14 @@ export async function refreshSession(): Promise<SessionResult> {
         if (!r.ok) return { kind: 'unreachable' };
         const j = await r.json();
         if (!current()) return { kind: 'unreachable' };
-        accessToken = j.accessToken;
+        setAccessToken(j.accessToken);
         if (j.user?.id) acceptRefreshedIdentity(j.user.id);
         noteServerDesktop(j.desktop);
         return { kind: 'authed', user: j.user, refreshExpiresAt: j.refreshExpiresAt };
       })
       .catch((): SessionResult => ({ kind: 'unreachable' }))
       .finally(() => {
+        if (tid) clearTimeout(tid);
         refreshing = null;
       });
   }

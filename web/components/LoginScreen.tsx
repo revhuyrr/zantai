@@ -10,6 +10,7 @@ import { ART } from '@/lib/art';
 import { Mark, Wordmark } from './Brand';
 import { t as tr } from '@/lib/i18n';
 import { acknowledgeNativeAppControls, hasNativeAppActions, requestNativeAppAction } from '@/lib/native';
+import { getServerUrl, setServerUrl } from '@/lib/serverUrl';
 
 /**
  * Why the OIDC callback could not sign someone in, by the reason it sends back. A function, so each sentence is
@@ -48,6 +49,9 @@ export function LoginScreen() {
   const [needTotp, setNeedTotp] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState('');
+  const [serverInput, setServerInput] = useState('');
+  const [showServerBox, setShowServerBox] = useState(false);
+  useEffect(() => { setServerInput(getServerUrl()); }, []);
   // Remember on this device, and who it remembers (bff lib/deviceRing.ts): a tap each, no password.
   const [remember, setRemember] = useState(false);
   const [ring, setRing] = useState<{ id: string; displayName: string; avatar: Record<string, unknown> }[]>([]);
@@ -217,6 +221,31 @@ export function LoginScreen() {
           <Mark size={56} />
           <Wordmark className="mt-5 text-5xl drop-shadow-[0_2px_20px_rgba(0,0,0,0.6)]" />
           <p className="mt-2 text-sm text-fog-300">{mode === 'setup' ? tr('Welcome — create your admin account.') : tr('Your library, your way.')}</p>
+          <button
+            type="button"
+            onClick={() => setShowServerBox((v) => !v)}
+            className="mt-2.5 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] text-fog-300 transition hover:border-accent/50 hover:text-fog-100"
+          >
+            {serverInput ? `${tr('Server')}: ${serverInput}` : tr('Configure Server URL')}
+          </button>
+          {showServerBox && (
+            <div className="glass grad-border mt-3 flex w-full gap-2 rounded-2xl p-2.5">
+              <input
+                type="url"
+                value={serverInput}
+                onChange={(e) => setServerInput(e.target.value)}
+                placeholder="https://zantai.yourdomain.com"
+                className="field flex-1 text-xs"
+              />
+              <button
+                type="button"
+                onClick={() => { setServerUrl(serverInput); window.location.reload(); }}
+                className="btn-accent px-3 py-1.5 text-xs font-semibold"
+              >
+                {tr('Connect')}
+              </button>
+            </div>
+          )}
         </div>
 
         {mode === 'desktop' && (
